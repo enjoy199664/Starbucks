@@ -1,0 +1,167 @@
+# ========================== 모든 사람이 오퍼를 받았나? (transcript에 등록된 사람 수 17000명) ==========================
+select count(distinct person) as total,
+       count(distinct person) filter (where event = 'offer received') as received
+from transcript
+# 6명을 제외한 나머지 16994명은 모두 오퍼를 받음
+
+
+
+# ==========================실험 기간==========================
+select 
+max(time)
+from transcript
+# 최종 기간 714시간 -> 약 30일
+
+
+
+# ==========================처치여부를 '오퍼를 받음'으로 가정했을 때, 처치를 받은 그룹과 받지 않은 그룹의 명 수를 확인==========================
+
+# 실험기간 동안 오퍼를 보지도 않고, 완료도 않했으며 그냥 음료 구매만 한 인원 83명 -> 오퍼를 받지 못한 사람들로 취급 (control)
+select person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') = 0;
+
+# 오퍼를 보지 않았는데 오퍼를 완료한 사람들 73명 -> 오퍼를 받지 못한 사람들로 취급 (control)
+select 
+distinct person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') > 0;
+
+# 실험 시작 15일 이전에 실제로 오퍼를 보고, 오퍼를 본 이후에 한번이라도 오퍼를 진행하여 completed 한 사람들 -> 오퍼를 받은 사람들 취급 (treated)
+with viewed_early as (
+select distinct person
+from transcript
+where event = 'offer viewed'
+and time <= 15 * 24
+),
+
+later as (
+select person
+from transcript
+where time > 15 * 24
+group by person
+having count(*) filter (where event = 'transaction') > 0
+and count(*) filter (where event = 'offer completed') > 0
+)
+
+select l.person
+from later l
+inner join viewed_early v on l.person = v.person;
+
+
+
+# ==========================처치와 대조 그룹 인원들 중 겹치는 인원이 있나? (결과: 없음)==========================
+# 1 (결과: 0명)
+with seen_offer as (select person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') = 0),
+   
+not_seen_but_completed as (
+select 
+distinct person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') > 0)
+   
+select
+so.person
+from seen_offer so 
+inner join not_seen_but_completed nsbc on so.person = nsbc.person 
+
+
+# 2 (결과: 0명)
+with seen_offer as (select person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') = 0),
+   
+not_seen_but_completed as (
+select 
+distinct person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') > 0),
+   
+viewed_early as (
+    select distinct person
+    from transcript
+    where event = 'offer viewed'
+      and time <= 15 * 24
+),
+
+later as (
+    select person
+    from transcript
+    where time > 15 * 24
+    group by person
+    having count(*) filter (where event = 'transaction') > 0
+       and count(*) filter (where event = 'offer completed') > 0
+),
+
+dummy as (
+select l.person
+from later l
+inner join viewed_early v on l.person = v.person) 
+
+select 
+d.person
+from dummy d inner join not_seen_but_completed nsbc on d.person = nsbc.person 
+
+# 3 (결과: 0명)
+with seen_offer as (select person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') = 0),
+   
+not_seen_but_completed as (
+select 
+distinct person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') > 0),
+   
+viewed_early as (
+    select distinct person
+    from transcript
+    where event = 'offer viewed'
+      and time <= 15 * 24
+),
+
+later as (
+    select person
+    from transcript
+    where time > 15 * 24
+    group by person
+    having count(*) filter (where event = 'transaction') > 0
+       and count(*) filter (where event = 'offer completed') > 0
+),
+
+dummy as (
+select l.person
+from later l
+inner join viewed_early v on l.person = v.person)
+
+select 
+d.person
+from dummy d inner join seen_offer so on d.person = so.person 
+
+

@@ -1,0 +1,89 @@
+#  ========================== 분석 테이블 생성 (1차)  ========================== 
+# 오퍼를 보지 못한 사람들 
+create table people_not_viewed_offer_nor_completed as 
+select person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') = 0;
+
+# 오퍼를 보지는 않았는데 어떨결에 completed한 사람들
+create table people_not_viewed_offer_but_completed as 
+select 
+distinct person
+from transcript
+group by person
+having count(*) filter (where event = 'offer viewed') = 0
+   and count(*) filter (where event = 'transaction') > 0
+   and count(*) filter (where event = 'offer completed') > 0;
+
+# 오퍼를 보고 실제로 이행한 사람들 
+create table people_viewed_offer_at_start_and_completed_later as 
+with viewed_early as (
+select distinct person
+from transcript
+where event = 'offer viewed'
+and time <= 15 * 24
+),
+
+later as (
+select person
+from transcript
+where time > 15 * 24
+group by person
+having count(*) filter (where event = 'transaction') > 0
+and count(*) filter (where event = 'offer completed') > 0
+)
+
+select l.person
+from later l
+inner join viewed_early v on l.person = v.person
+
+# 대조 그룹의 516일간 활동 로그
+create table control_group_event_log as 
+with controlled as (
+select
+person
+from people_not_viewed_offer_nor_completed 
+
+union  
+
+select
+person
+from people_not_viewed_offer_but_completed),
+
+controlled_event as (select
+tr.person, tr.event, tr.time, tr.offer_id, tr.amount, tr.reward
+from transcript tr
+inner join controlled c on tr.person = c.person)
+
+select
+ce.person, pr.gender, pr.age, pr.income,
+ce.event, ce.time, ce.amount, ce.reward, ce.offer_id, 
+p.channels, p.difficulty, p.duration, p.offer_type
+from controlled_event ce
+left join portfolio p on ce.offer_id = p.id
+left join profile pr on ce.person = pr.id
+
+# 처치 그룹의 최대 기간동안 활동 로그 
+drop table if exists treated_group_event_log;
+
+create table treated_group_event_log as 
+with treated as (
+select
+person
+from people_viewed_offer_at_start_and_completed_later),
+
+treated_event as (select
+tr.person, tr.event, tr.time, tr.offer_id, tr.amount, tr.reward
+from transcript tr
+inner join treated t on tr.person = t.person)
+
+select
+te.person, pr.gender, pr.age, pr.income,
+te.event, te.time, te.amount, te.reward, te.offer_id, 
+p.channels, p.difficulty, p.duration, p.offer_type
+from treated_event te 
+left join portfolio p on te.offer_id = p.id
+left join profile pr on te.person = pr.id
